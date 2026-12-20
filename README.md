@@ -11,7 +11,7 @@ A polished starter DApp for decentralized employee identity management on **zkSy
 - Grant/revoke identity access for another wallet
 - Verify record integrity by comparing a SHA-256 digest
 - Update identity, pause/unpause contract, and revoke an identity
-- React/Vite UI with wallet connect, role-aware controls, responsive dark glass design
+- React/Vite UI with wallet connect, role-based screens, private UI reset on account/network change, responsive dark glass design
 
 > **Educational project / demo:** this is not a production-ready identity system. Public blockchains expose transaction metadata and contract state. The encrypted data is only as safe as key handling and the user's browser. For real deployments, use audited contracts, proper key management, privacy/legal review, and avoid putting sensitive employee data on a public chain.
 
@@ -31,10 +31,10 @@ A polished starter DApp for decentralized employee identity management on **zkSy
 3. Select Solidity compiler **0.8.24**, compile.
 4. In MetaMask add/select zkSync Era Sepolia:
    - Network: zkSync Era Sepolia
-   - RPC: `https://sepolia.era.zksync.dev`
-   - Chain ID: `300`
+   - RPC: `https://rpc.zksync-era-testnet.zksync.dev`
+   - Chain ID: `312`
    - Currency: `ETH`
-   - Explorer: `https://sepolia.explorer.zksync.io`
+   - Explorer: `https://block-explorer.zksync-era-testnet.zksync.dev`
 5. Get test ETH from a currently supported zkSync Era Sepolia faucet / bridge source.
 6. Remix **Deploy & Run Transactions** → Environment **Injected Provider - MetaMask**.
 7. Confirm MetaMask is on zkSync Era Sepolia, deploy `IdentityChain`, confirm transaction.
@@ -52,14 +52,22 @@ Network details can change; check the official zkSync docs before a live demo.
 4. Set `VITE_CONTRACT_ADDRESS` to the deployed contract address.
 5. (Optional) Add Pinata JWT to `.env`:
    ```env
-   VITE_PINATA_JWT=your_pinata_jwt
+   VITE_PINATA_JWT=
    ```
-   Keep this only for a local class demo. **Never ship a Pinata JWT in a public frontend or commit it to Git.** Production should use a backend/proxy or Pinata signed upload URLs.
+   Do not put a real Pinata JWT in a public frontend: VITE variables are bundled into client code. Use a backend/proxy or short-lived signed upload authorization for public deployment.
 6. Run:
    ```bash
    npm run dev
    ```
 7. Open the Vite URL, connect MetaMask, and select zkSync Era Sepolia.
+
+## Role-based interface and privacy safeguards
+- Before connecting a wallet, workspace forms and identity-management tools are hidden.
+- A connected wallet with `NONE` sees only a restricted notice and refresh/contact action; no identity form, document uploader, access management or role panel is rendered.
+- `EMPLOYEE` sees a personal-only view; the app does not offer arbitrary wallet lookup or employee creation.
+- `HR` and `ADMIN` get the management workspace; role administration and contract pause controls are `ADMIN`-only.
+- On MetaMask account or chain change, local identity/profile/key/document/lookup form state is cleared and the wallet must reconnect.
+- These UI rules improve privacy but are not the authorization boundary. Solidity access checks remain mandatory; users can call public contracts outside the UI.
 
 ## Demo flow
 1. Deploy as the first wallet: it becomes `ADMIN`.

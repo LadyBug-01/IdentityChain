@@ -39,7 +39,14 @@ function App() {
     finally { setBusy(false); }
   };
 
+  function clearPrivateUi() {
+    setIdentity(null); setLookup(''); setForm({ ...initial }); setKeyHex(''); setRevealKey(false);
+    setDecryptKey(''); setDecoded(''); setDoc(null); setDocCID(''); setDocKey('');
+    setAccessWallet(''); setRoleWallet(''); setRoleValue('HR'); setVerifyHash(''); setVerifyResult(null);
+  }
+
   async function connect() {
+    clearPrivateUi();
     await run(async () => {
       const w = await connectWallet(); await ensureNetwork();
       const c = await getContract(w.signer);
@@ -52,7 +59,7 @@ function App() {
   async function loadIdentity(c = contract, address = wallet?.address) {
     if (!c || !address) return;
     const id = await c.identityIdOf(address);
-    if (id.toString() === '0') { setIdentity(null); return; }
+    if (id.toString() === '0') { setIdentity(null); setForm({ ...initial }); setDecoded(''); setKeyHex(''); setVerifyHash(''); setVerifyResult(null); return; }
     const item = await c.getIdentity(address);
     setIdentity(item);
     setVerifyHash(item.contentHash);
@@ -113,7 +120,7 @@ function App() {
 
   useEffect(() => {
     if (!window.ethereum) return;
-    const changed = () => { setWallet(null); setContract(null); setIdentity(null); setRole('NONE'); };
+    const changed = () => { setWallet(null); setContract(null); setRole('NONE'); clearPrivateUi(); tell('info', 'Compte ou réseau changé : session et données locales effacées. Reconnectez le wallet.'); };
     window.ethereum.on('accountsChanged', changed);
     window.ethereum.on('chainChanged', changed);
     return () => { window.ethereum.removeListener('accountsChanged', changed); window.ethereum.removeListener('chainChanged', changed); };
@@ -127,7 +134,7 @@ function App() {
     <header className="topbar">
       <div className="brand"><div className="brand-icon"><Fingerprint size={25}/></div><div><b>Identity<span>Chain</span></b><small>DECENTRALIZED EMPLOYEE IDENTITY</small></div></div>
       <div className="top-actions"><span className="network"><span className="dot"/> zkSync Era Sepolia</span>
-        {wallet ? <button className="wallet-btn connected" onClick={() => { setWallet(null); setContract(null); }}><Wallet size={16}/>{short(wallet.address)} <LogOut size={14}/></button> : <button className="wallet-btn" onClick={connect}><Wallet size={17}/> Connect MetaMask</button>}
+        {wallet ? <button className="wallet-btn connected" onClick={() => { setWallet(null); setContract(null); setRole('NONE'); clearPrivateUi(); tell('info', 'Wallet déconnecté localement.'); }}><Wallet size={16}/>{short(wallet.address)} <LogOut size={14}/></button> : <button className="wallet-btn" onClick={connect}><Wallet size={17}/> Connect MetaMask</button>}
       </div>
     </header>
     <main>
@@ -147,7 +154,7 @@ function App() {
       </section>
 
       <div className="section-heading"><div><div className="eyebrow">IDENTITY WORKSPACE</div><h2>Gestion des identités</h2></div><span className="section-tag"><span className="dot"/> Contract connecté si wallet actif</span></div>
-      <div className="workspace">
+      {!wallet ? <section className="panel restricted-panel"><div className="panel-icon blue"><Wallet/></div><h3>Workspace verrouillé</h3><p>Connectez MetaMask pour vérifier votre rôle. Les outils d'identité restent masqués avant authentification du wallet.</p><button className="primary" onClick={connect}><Wallet size={16}/> Connecter MetaMask</button></section> : role === 'NONE' ? <section className="panel restricted-panel"><div className="panel-icon amber"><ShieldAlert/></div><h3>Compte non enregistré</h3><p>Aucune identité ni rôle autorisé n’est associé à ce wallet. Les formulaires de création, les documents et les fonctions d’administration sont masqués.</p><p>Contactez le service RH de votre organisation pour demander l’enregistrement de votre identité.</p><button className="secondary" onClick={connect}><RefreshCw size={16}/> Actualiser les droits</button></section> : role === 'EMPLOYEE' ? <section className="panel restricted-panel employee-panel"><div className="panel-icon green"><UserRound/></div><h3>Espace employé</h3><p>Vous êtes connecté en tant qu’employé. L’interface ne propose que les fonctions liées à votre propre identité.</p><div className="record"><div><small>Wallet propriétaire</small><b>{short(wallet.address)}</b></div><div><small>Identité</small><b>{identity ? `#${identity.id}` : 'Aucune identité trouvée'}</b></div><div><small>Statut</small><b>{identity ? (identity.active ? 'Active' : 'Révoquée') : 'Non enregistrée'}</b></div></div>{identity && <><label>Clé AES de votre profil<input value={decryptKey} onChange={e=>setDecryptKey(e.target.value)} placeholder="Clé de déchiffrement"/></label><button className="secondary full-btn" disabled={busy} onClick={()=>run(decryptProfile)}><KeyRound size={16}/> Déchiffrer mon profil</button>{decoded && <pre className="decoded">{decoded}</pre>}<label>Hash enregistré<input value={verifyHash} onChange={e=>setVerifyHash(e.target.value)}/></label><button className="secondary full-btn" disabled={busy} onClick={()=>run(verify)}><CheckCircle2 size={16}/> Vérifier mon identité</button>{verifyResult !== null && <div className={`verify ${verifyResult?'ok':'bad'}`}>{verifyResult?'Hash concordant et identité active':'Hash non concordant ou identité révoquée'}</div>}</>}</section> : <div className="workspace">
         <section className="panel wide">
           <div className="panel-head"><div className="panel-icon blue"><UserRound/></div><div><h3>{identity && isOwner ? 'Mon profil chiffré' : 'Créer une identité employé'}</h3><p>Les données sont chiffrées dans le navigateur avant l’enregistrement.</p></div><span className="pill">AES-GCM</span></div>
           <div className="form-grid">
@@ -184,8 +191,8 @@ function App() {
         <section className="panel">
           <div className="panel-head"><div className="panel-icon amber"><Users/></div><div><h3>Contrôle d’accès</h3><p>Autoriser ou révoquer un wallet</p></div></div>
           <label>Wallet à autoriser<input value={accessWallet} onChange={e=>setAccessWallet(e.target.value)} placeholder="0x…"/></label>
-          <div className="two-buttons"><button className="primary" disabled={busy || !wallet} onClick={()=>run(()=>access(true))}><Plus size={15}/> Autoriser</button><button className="danger" disabled={busy || !wallet} onClick={()=>run(()=>access(false))}><ShieldAlert size={15}/> Révoquer</button></div>
-          <div className="info-note"><LockKeyhole size={16}/> L’accès on-chain ne donne pas la clé AES. Le propriétaire doit partager la clé par un canal sûr.</div>
+          <div className="two-buttons"><button className="primary" disabled={busy || !wallet || !isOwner} onClick={()=>run(()=>access(true))}><Plus size={15}/> Autoriser</button><button className="danger" disabled={busy || !wallet || !isOwner} onClick={()=>run(()=>access(false))}><ShieldAlert size={15}/> Révoquer</button></div>
+          <div className="info-note"><LockKeyhole size={16}/> {isOwner ? "L’accès on-chain ne donne pas la clé AES." : "Chargez uniquement votre propre identité pour gérer les accès ; les droits sont validés par le contrat."} Le propriétaire doit partager la clé par un canal sûr.</div>
         </section>
 
         {role === 'ADMIN' && <section className="panel admin-panel">
@@ -194,7 +201,7 @@ function App() {
           <button className="primary" disabled={busy || !roleWallet} onClick={()=>run(changeRole)}><Users size={16}/> Attribuer le rôle</button>
           <div className="two-buttons"><button className="secondary" onClick={()=>run(async()=>{const tx=await contract.setPaused(true);await tx.wait();})}>Pause du contrat</button><button className="secondary" onClick={()=>run(async()=>{const tx=await contract.setPaused(false);await tx.wait();})}>Reprendre</button></div>
         </section>}
-      </div>
+      </div>}
       <section className="bottom-banner"><div className="banner-icon"><ShieldCheck size={28}/></div><div><b>Privacy-first identity infrastructure</b><p>Chiffrement côté client · Contrôle d’accès · Vérification d’intégrité · Stockage décentralisé</p></div><span>IDENTITYCHAIN v1.0</span></section>
     </main>
     <footer><span>© 2026 IdentityChain Mini Project · Blockchain Technology</span><span>Solidity · MetaMask · zkSync Era Sepolia · IPFS</span></footer>
