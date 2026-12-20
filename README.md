@@ -1,109 +1,108 @@
-# IdentityChain — Employee Digital Identity DApp
+# IdentityChain — Advanced DApp (V2)
 
-A polished starter DApp for decentralized employee identity management on **zkSync Era Sepolia**.
+Plateforme de gestion décentralisée des identités professionnelles : React/Vite, Solidity, MetaMask, zkSync Era Testnet (Chain ID **312**) et IPFS/Pinata.
 
-## Included features
-- Admin / HR / Employee role model in Solidity
-- Create one identity per employee wallet; generates a unique on-chain identity ID
-- Personal profile encrypted in the browser with AES-256-GCM before it is saved
-- Optional document upload to IPFS through Pinata (the file is encrypted locally first)
-- On-chain record stores IPFS CID, encrypted profile payload, document CID, content hash and timestamps
-- Grant/revoke identity access for another wallet
-- Verify record integrity by comparing a SHA-256 digest
-- Update identity, pause/unpause contract, and revoke an identity
-- React/Vite UI with wallet connect, role-based screens, private UI reset on account/network change, responsive dark glass design
+## Nouveautés de cette version
 
-> **Educational project / demo:** this is not a production-ready identity system. Public blockchains expose transaction metadata and contract state. The encrypted data is only as safe as key handling and the user's browser. For real deployments, use audited contracts, proper key management, privacy/legal review, and avoid putting sensitive employee data on a public chain.
+- Navigation multi-pages : Vue générale, Registre, Création, Contrôle d'accès, Gouvernance des rôles, Journal & audit, Paramètres.
+- Interface différente selon le rôle :
+  - **ADMIN** : vue globale du registre, liste des identités créées par tous les wallets, gestion des rôles et révocation.
+  - **HR** : création d'identités et accès limité aux identités créées par son propre wallet (contrôle appliqué aussi par Solidity).
+  - **EMPLOYEE** : espace personnel et lecture de sa propre identité.
+  - **NONE** : écran d'accès restreint, aucun module métier.
+- Tableau de bord avec indicateurs et actions rapides.
+- Thème clair/sombre avec mémorisation du choix.
+- Navigation responsive avec menu mobile.
+- Retrait du lien « Explorer le testnet » de l'interface.
+- Contrat amélioré : conserve le créateur de chaque identité, maintient un registre énumérable pour afficher les identités et permet de consulter le nombre et l'adresse des employés.
+- Chaîne configurée sur Chain ID 312.
 
-## Stack
-- Solidity 0.8.24
-- Remix IDE for compiling/deploying the contract
+## Important : nouveau contrat obligatoire
+
+Le contrat de cette version ajoute `createdBy`, `employeeCount()`, `employeeAt()` et `getIdentityCreator()`. Il n'est donc **pas compatible avec l'adresse de l'ancien contrat**.
+
+Il faut compiler et déployer le nouveau `contracts/IdentityChain.sol` dans Remix sur zkSync Era Testnet (Chain ID 312), puis utiliser la nouvelle adresse dans `VITE_CONTRACT_ADDRESS`. Les données de l'ancien contrat ne sont pas migrées automatiquement.
+
+## 1. Prérequis
+
+- Node.js 20 ou plus récent
+- npm
 - MetaMask
-- zkSync Era Sepolia testnet
-- React + Vite + ethers.js
-- Pinata IPFS API (optional document storage)
+- ETH de test sur zkSync Era Testnet
+- Compte Pinata si tu actives l'upload IPFS
 
-## Quick start
+## 2. Déployer le smart contract avec Remix
 
-### 1) Deploy contract with Remix
-1. Open https://remix.ethereum.org
-2. Create `IdentityChain.sol` and paste the source from `contracts/IdentityChain.sol`.
-3. Select Solidity compiler **0.8.24**, compile.
-4. In MetaMask add/select zkSync Era Sepolia:
-   - Network: zkSync Era Sepolia
-   - RPC: `https://rpc.zksync-era-testnet.zksync.dev`
-   - Chain ID: `312`
-   - Currency: `ETH`
-   - Explorer: `https://block-explorer.zksync-era-testnet.zksync.dev`
-5. Get test ETH from a currently supported zkSync Era Sepolia faucet / bridge source.
-6. Remix **Deploy & Run Transactions** → Environment **Injected Provider - MetaMask**.
-7. Confirm MetaMask is on zkSync Era Sepolia, deploy `IdentityChain`, confirm transaction.
-8. Copy deployed contract address.
+1. Ouvrir https://remix.ethereum.org.
+2. Créer/importer `contracts/IdentityChain.sol`.
+3. Compiler avec Solidity `0.8.24` ou une version compatible `0.8.x`.
+4. Dans MetaMask, sélectionner **zkSync Era Testnet**, Chain ID **312**.
+5. Dans Remix, sélectionner `Injected Provider - MetaMask`.
+6. Déployer `IdentityChain` et confirmer la transaction.
+7. Copier l'adresse du nouveau contrat.
 
-Network details can change; check the official zkSync docs before a live demo.
+Le wallet déployeur devient ADMIN automatiquement.
 
-### 2) Configure frontend
-1. Install Node.js 18+.
-2. In this folder run:
-   ```bash
-   npm install
-   ```
-3. Copy `.env.example` to `.env`.
-4. Set `VITE_CONTRACT_ADDRESS` to the deployed contract address.
-5. (Optional) Add Pinata JWT to `.env`:
-   ```env
-   VITE_PINATA_JWT=
-   ```
-   Do not put a real Pinata JWT in a public frontend: VITE variables are bundled into client code. Use a backend/proxy or short-lived signed upload authorization for public deployment.
-6. Run:
-   ```bash
-   npm run dev
-   ```
-7. Open the Vite URL, connect MetaMask, and select zkSync Era Sepolia.
+## 3. Installer et lancer localement
 
-## Role-based interface and privacy safeguards
-- Before connecting a wallet, workspace forms and identity-management tools are hidden.
-- A connected wallet with `NONE` sees only a restricted notice and refresh/contact action; no identity form, document uploader, access management or role panel is rendered.
-- `EMPLOYEE` sees a personal-only view; the app does not offer arbitrary wallet lookup or employee creation.
-- `HR` and `ADMIN` get the management workspace; role administration and contract pause controls are `ADMIN`-only.
-- On MetaMask account or chain change, local identity/profile/key/document/lookup form state is cleared and the wallet must reconnect.
-- These UI rules improve privacy but are not the authorization boundary. Solidity access checks remain mandatory; users can call public contracts outside the UI.
+Dans le dossier du projet :
 
-## Demo flow
-1. Deploy as the first wallet: it becomes `ADMIN`.
-2. Use Admin controls to grant `HR` to a second wallet.
-3. Connect as HR and create an employee identity (the employee wallet is the identity owner).
-4. Employee or authorized HR can view record metadata and decrypt profile only if they have the encryption key.
-5. Upload a file: browser encrypts it with AES-GCM, then sends encrypted bytes to Pinata; CID is saved in the contract.
-6. Grant/revoke access to a wallet; test verification and identity revocation.
-
-## Encryption model
-- Profile JSON and uploaded document are encrypted in the browser using Web Crypto AES-GCM.
-- The generated 256-bit key is exported as a hex string for the demo and shown to the user to save securely.
-- The contract stores an encrypted profile string, not plaintext personal data.
-- **Important limitation:** sharing contract access does not share the AES key. Share the key securely out-of-band with the intended recipient. Do not store the key on-chain or in public IPFS.
-- For a production design, use envelope encryption / recipient-specific public-key wrapping or an audited key-management service.
-
-## Pinata
-Pinata upload uses `POST https://api.pinata.cloud/pinning/pinFileToIPFS` with bearer JWT.
-- The uploaded document is encrypted before it leaves the browser.
-- A CID is public content-addressed metadata; encrypted content is still accessible to anyone who knows the CID.
-- Use a dedicated demo JWT with limited permissions and revoke it after the project.
-- You can test the DApp without Pinata by creating an identity with profile data only.
-
-## Project structure
+```bash
+npm install
 ```
-IdentityChain_DApp/
-├── contracts/IdentityChain.sol
-├── src/
-│   ├── App.jsx
-│   ├── main.jsx
-│   ├── styles.css
-│   ├── contract.js
-│   └── crypto.js
-├── index.html
-├── package.json
-├── vite.config.js
-├── .env.example
-└── README.md
+
+Créer `.env` à partir de `.env.example` :
+
+```env
+VITE_CONTRACT_ADDRESS=0xADRESSE_DU_NOUVEAU_CONTRAT
+VITE_IPFS_GATEWAY=https://gateway.pinata.cloud/ipfs/
 ```
+
+Puis :
+
+```bash
+npm run dev
+```
+
+Ouvrir l'URL locale affichée par Vite.
+
+## 4. Ordre de configuration conseillé
+
+1. Connecter le wallet ADMIN (celui qui a déployé le contrat).
+2. Ouvrir « Gouvernance des rôles » et attribuer `HR` à un deuxième wallet.
+3. Connecter le wallet RH et créer une identité en indiquant le wallet de l'employé.
+4. Le smart contract attribue automatiquement `EMPLOYEE` au bénéficiaire si son rôle était `NONE`.
+5. Connecter le wallet employé pour ouvrir son espace personnel.
+6. Connecter un wallet sans rôle : il doit uniquement voir l'écran restreint.
+7. Reconnecter ADMIN : le registre global montre les identités, leurs propriétaires et le wallet créateur. Le filtre HR permet de visualiser les catégories de comptes.
+
+## 5. GitHub et Vercel
+
+Pousser le dossier du projet sur GitHub, puis importer le dépôt dans Vercel.
+
+Paramètres Vercel :
+- Framework : Vite
+- Build command : `npm run build`
+- Output directory : `dist`
+- Install command : `npm install`
+
+Ajouter en variables d'environnement Vercel :
+- `VITE_CONTRACT_ADDRESS` = adresse du nouveau contrat
+- `VITE_IPFS_GATEWAY` = `https://gateway.pinata.cloud/ipfs/`
+- `PINATA_JWT` = JWT Pinata (server-only secret, **sans** préfixe `VITE_`)
+
+Après modification d'une variable, relancer un déploiement.
+
+## 6. Pinata et sécurité
+
+Le chiffrement AES-GCM des fichiers est effectué dans le navigateur avant l'upload. L'upload passe par la fonction serverless `api/pinata-upload.js`. Configure `PINATA_JWT` dans les variables d'environnement Vercel comme secret serveur (sans préfixe `VITE_`). Le JWT n'est donc pas livré au navigateur. La fonction limite les fichiers chiffrés à 10 MB. En local, l'API serverless Vercel n'est pas fournie par `vite dev` seul : l'upload IPFS doit être testé après déploiement Vercel ou via Vercel CLI.
+
+La clé AES générée pour le profil et celle du document doivent être sauvegardées hors ligne. La blockchain ne peut pas les récupérer. Un CID IPFS n'est pas un contrôle d'accès : seuls les fichiers chiffrés doivent être envoyés.
+
+## 7. Limites et remarques
+
+- Les données de profil sont chiffrées côté client ; les métadonnées publiques (adresses, dates, rôles, CID, hash) restent observables sur la blockchain.
+- Les identités sont listées via un tableau d'adresses maintenu par le contrat. Pour une très grande entreprise, utiliser un indexeur dédié plutôt que parcourir le registre depuis le navigateur.
+- Le journal affiché est un résumé des identités du registre, pas un explorateur complet de toutes les transactions.
+- Le contrôle d'accès du frontend améliore l'interface, mais les permissions réelles doivent toujours être imposées par Solidity.
+- Le contrat doit faire l'objet de tests et d'un audit avant toute utilisation réelle.

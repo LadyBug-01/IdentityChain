@@ -1,210 +1,59 @@
-import React, { useEffect, useState } from 'react';
-import { ShieldCheck, Fingerprint, Blocks, LockKeyhole, Wallet, UserRound, Users, FileUp, CheckCircle2, KeyRound, Plus, RefreshCw, Eye, EyeOff, ExternalLink, ShieldAlert, Copy, LogOut } from 'lucide-react';
-import { connectWallet, getContract, ensureNetwork, NETWORK } from './contract';
-import { encryptText, decryptText, sha256Hex, encryptFile, uploadPinata } from './crypto';
-
-const roles = ['NONE', 'EMPLOYEE', 'HR', 'ADMIN'];
-const short = (s) => s ? `${s.slice(0, 6)}…${s.slice(-4)}` : '—';
-const date = (v) => v ? new Date(Number(v) * 1000).toLocaleString() : '—';
-const explorer = (addr) => `https://sepolia.explorer.zksync.io/address/${addr}`;
-const initial = { fullName: '', email: '', employeeCode: '', department: '', jobTitle: '', phone: '' };
-
-function App() {
-  const [wallet, setWallet] = useState(null);
-  const [contract, setContract] = useState(null);
-  const [role, setRole] = useState('NONE');
-  const [identity, setIdentity] = useState(null);
-  const [lookup, setLookup] = useState('');
-  const [form, setForm] = useState(initial);
-  const [keyHex, setKeyHex] = useState('');
-  const [revealKey, setRevealKey] = useState(false);
-  const [decryptKey, setDecryptKey] = useState('');
-  const [decoded, setDecoded] = useState('');
-  const [doc, setDoc] = useState(null);
-  const [docCID, setDocCID] = useState('');
-  const [docKey, setDocKey] = useState('');
-  const [accessWallet, setAccessWallet] = useState('');
-  const [roleWallet, setRoleWallet] = useState('');
-  const [roleValue, setRoleValue] = useState('HR');
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState({ type: 'info', text: 'Connectez MetaMask pour commencer.' });
-  const [verifyHash, setVerifyHash] = useState('');
-  const [verifyResult, setVerifyResult] = useState(null);
-
-  const tell = (type, text) => setNotice({ type, text });
-  const run = async (fn) => {
-    setBusy(true); tell('info', 'Transaction / opération en cours…');
-    try { await fn(); tell('success', 'Opération terminée avec succès.'); }
-    catch (e) { tell('error', e?.shortMessage || e?.reason || e?.message || 'Erreur inconnue'); }
-    finally { setBusy(false); }
-  };
-
-  function clearPrivateUi() {
-    setIdentity(null); setLookup(''); setForm({ ...initial }); setKeyHex(''); setRevealKey(false);
-    setDecryptKey(''); setDecoded(''); setDoc(null); setDocCID(''); setDocKey('');
-    setAccessWallet(''); setRoleWallet(''); setRoleValue('HR'); setVerifyHash(''); setVerifyResult(null);
-  }
-
-  async function connect() {
-    clearPrivateUi();
-    await run(async () => {
-      const w = await connectWallet(); await ensureNetwork();
-      const c = await getContract(w.signer);
-      setWallet(w); setContract(c);
-      const r = Number(await c.roles(w.address)); setRole(roles[r] || 'NONE');
-      await loadIdentity(c, w.address);
-    });
-  }
-
-  async function loadIdentity(c = contract, address = wallet?.address) {
-    if (!c || !address) return;
-    const id = await c.identityIdOf(address);
-    if (id.toString() === '0') { setIdentity(null); setForm({ ...initial }); setDecoded(''); setKeyHex(''); setVerifyHash(''); setVerifyResult(null); return; }
-    const item = await c.getIdentity(address);
-    setIdentity(item);
-    setVerifyHash(item.contentHash);
-  }
-
-  async function createOrUpdate() {
-    if (!contract || !wallet) return;
-    const profile = JSON.stringify({ ...form, wallet: identity ? wallet.address : lookup.trim(), schema: 'IdentityChain-1.0' });
-    const encrypted = await encryptText(profile);
-    const hash = `0x${await sha256Hex(profile)}`;
-    setKeyHex(encrypted.keyHex);
-    if (identity) {
-      const tx = await contract.updateIdentity(encrypted.payload, docCID || identity.documentCID, hash); await tx.wait();
-    } else {
-      const employee = lookup.trim();
-      if (!employee) throw new Error('Entrez le wallet de l’employé à enregistrer.');
-      const tx = await contract.createIdentity(employee, encrypted.payload, docCID, hash); await tx.wait();
-      if (employee.toLowerCase() === wallet.address.toLowerCase()) await loadIdentity();
-    }
-  }
-
-  async function uploadDocument() {
-    if (!doc) throw new Error('Choisissez un fichier.');
-    const encrypted = await encryptFile(doc);
-    const cid = await uploadPinata(encrypted.blob, `${doc.name}.encrypted`);
-    setDocCID(cid); setDocKey(encrypted.keyHex);
-    tell('success', `Fichier chiffré envoyé sur IPFS. CID : ${cid}`);
-  }
-
-  async function readIdentity() {
-    if (!contract || !wallet || !lookup.trim()) throw new Error('Adresse wallet à consulter requise.');
-    const item = await contract.getIdentity(lookup.trim());
-    setIdentity(item); setVerifyHash(item.contentHash);
-  }
-
-  async function decryptProfile() {
-    if (!identity || !decryptKey) throw new Error('Collez la clé de déchiffrement.');
-    const plaintext = await decryptText(identity.encryptedProfile, decryptKey.trim());
-    setDecoded(plaintext);
-    const parsed = JSON.parse(plaintext);
-    setForm({ ...initial, ...parsed });
-  }
-
-  async function verify() {
-    if (!identity || !verifyHash) throw new Error('Aucune identité chargée.');
-    const result = await contract.verifyIdentity(identity.owner, verifyHash);
-    setVerifyResult(result);
-  }
-
-  async function changeRole() {
-    const tx = await contract.setRole(roleWallet, roles.indexOf(roleValue)); await tx.wait();
-    if (roleWallet.toLowerCase() === wallet.address.toLowerCase()) setRole(roleValue);
-  }
-
-  async function access(grant) {
-    const tx = await (grant ? contract.grantAccess(accessWallet) : contract.revokeAccess(accessWallet)); await tx.wait();
-  }
-
-  useEffect(() => {
-    if (!window.ethereum) return;
-    const changed = () => { setWallet(null); setContract(null); setRole('NONE'); clearPrivateUi(); tell('info', 'Compte ou réseau changé : session et données locales effacées. Reconnectez le wallet.'); };
-    window.ethereum.on('accountsChanged', changed);
-    window.ethereum.on('chainChanged', changed);
-    return () => { window.ethereum.removeListener('accountsChanged', changed); window.ethereum.removeListener('chainChanged', changed); };
-  }, []);
-
-  const isHR = role === 'HR' || role === 'ADMIN';
-  const isOwner = identity && wallet && identity.owner.toLowerCase() === wallet.address.toLowerCase();
-
-  return <div className="app-shell">
-    <div className="ambient ambient-one"/><div className="ambient ambient-two"/>
-    <header className="topbar">
-      <div className="brand"><div className="brand-icon"><Fingerprint size={25}/></div><div><b>Identity<span>Chain</span></b><small>DECENTRALIZED EMPLOYEE IDENTITY</small></div></div>
-      <div className="top-actions"><span className="network"><span className="dot"/> zkSync Era Sepolia</span>
-        {wallet ? <button className="wallet-btn connected" onClick={() => { setWallet(null); setContract(null); setRole('NONE'); clearPrivateUi(); tell('info', 'Wallet déconnecté localement.'); }}><Wallet size={16}/>{short(wallet.address)} <LogOut size={14}/></button> : <button className="wallet-btn" onClick={connect}><Wallet size={17}/> Connect MetaMask</button>}
-      </div>
-    </header>
-    <main>
-      <section className="hero">
-        <div className="hero-copy"><div className="eyebrow"><span/> WEB3 · TRUST · PRIVACY</div>
-          <h1>Identity, secured.<br/><em>By design.</em></h1>
-          <p>Une identité professionnelle vérifiable, chiffrée et contrôlée par son propriétaire — sans dépendre d’une base centralisée.</p>
-          <div className="hero-buttons"><button className="primary" onClick={connect}><Wallet size={17}/> {wallet ? 'Actualiser le compte' : 'Connecter mon wallet'}</button><a className="text-link" href="https://sepolia.explorer.zksync.io" target="_blank" rel="noreferrer">Explorer le testnet <ExternalLink size={14}/></a></div>
-        </div>
-        <div className="hero-visual"><div className="orbit orbit-a"/><div className="orbit orbit-b"/><div className="core"><Fingerprint size={68}/><span>IDENTITY<br/>VERIFIED</span></div><div className="float-card card-top"><ShieldCheck size={18}/><span>Encrypted<br/><b>AES-256-GCM</b></span></div><div className="float-card card-bottom"><Blocks size={18}/><span>Immutable<br/><b>zkSync Era</b></span></div><div className="spark spark1"/><div className="spark spark2"/></div>
-      </section>
-      <div className="status-line"><div className={`notice ${notice.type}`}><span className="notice-dot"/>{notice.text}</div>{busy && <RefreshCw className="spin" size={16}/>}</div>
-      <section className="metrics">
-        <div className="metric"><div className="metric-icon"><Fingerprint/></div><div><small>IDENTITÉ CHARGÉE</small><b>{identity ? `#${identity.id}` : '—'}</b></div></div>
-        <div className="metric"><div className="metric-icon"><UserRound/></div><div><small>RÔLE DU WALLET</small><b>{role}</b></div></div>
-        <div className="metric"><div className="metric-icon"><LockKeyhole/></div><div><small>STATUT ON-CHAIN</small><b>{identity ? (identity.active ? 'Active' : 'Révoquée') : 'Non enregistrée'}</b></div></div>
-      </section>
-
-      <div className="section-heading"><div><div className="eyebrow">IDENTITY WORKSPACE</div><h2>Gestion des identités</h2></div><span className="section-tag"><span className="dot"/> Contract connecté si wallet actif</span></div>
-      {!wallet ? <section className="panel restricted-panel"><div className="panel-icon blue"><Wallet/></div><h3>Workspace verrouillé</h3><p>Connectez MetaMask pour vérifier votre rôle. Les outils d'identité restent masqués avant authentification du wallet.</p><button className="primary" onClick={connect}><Wallet size={16}/> Connecter MetaMask</button></section> : role === 'NONE' ? <section className="panel restricted-panel"><div className="panel-icon amber"><ShieldAlert/></div><h3>Compte non enregistré</h3><p>Aucune identité ni rôle autorisé n’est associé à ce wallet. Les formulaires de création, les documents et les fonctions d’administration sont masqués.</p><p>Contactez le service RH de votre organisation pour demander l’enregistrement de votre identité.</p><button className="secondary" onClick={connect}><RefreshCw size={16}/> Actualiser les droits</button></section> : role === 'EMPLOYEE' ? <section className="panel restricted-panel employee-panel"><div className="panel-icon green"><UserRound/></div><h3>Espace employé</h3><p>Vous êtes connecté en tant qu’employé. L’interface ne propose que les fonctions liées à votre propre identité.</p><div className="record"><div><small>Wallet propriétaire</small><b>{short(wallet.address)}</b></div><div><small>Identité</small><b>{identity ? `#${identity.id}` : 'Aucune identité trouvée'}</b></div><div><small>Statut</small><b>{identity ? (identity.active ? 'Active' : 'Révoquée') : 'Non enregistrée'}</b></div></div>{identity && <><label>Clé AES de votre profil<input value={decryptKey} onChange={e=>setDecryptKey(e.target.value)} placeholder="Clé de déchiffrement"/></label><button className="secondary full-btn" disabled={busy} onClick={()=>run(decryptProfile)}><KeyRound size={16}/> Déchiffrer mon profil</button>{decoded && <pre className="decoded">{decoded}</pre>}<label>Hash enregistré<input value={verifyHash} onChange={e=>setVerifyHash(e.target.value)}/></label><button className="secondary full-btn" disabled={busy} onClick={()=>run(verify)}><CheckCircle2 size={16}/> Vérifier mon identité</button>{verifyResult !== null && <div className={`verify ${verifyResult?'ok':'bad'}`}>{verifyResult?'Hash concordant et identité active':'Hash non concordant ou identité révoquée'}</div>}</>}</section> : <div className="workspace">
-        <section className="panel wide">
-          <div className="panel-head"><div className="panel-icon blue"><UserRound/></div><div><h3>{identity && isOwner ? 'Mon profil chiffré' : 'Créer une identité employé'}</h3><p>Les données sont chiffrées dans le navigateur avant l’enregistrement.</p></div><span className="pill">AES-GCM</span></div>
-          <div className="form-grid">
-            <label>Nom complet<input value={form.fullName} onChange={e=>setForm({...form,fullName:e.target.value})} placeholder="Ex. Amine El Idrissi"/></label>
-            <label>Email professionnel<input type="email" value={form.email} onChange={e=>setForm({...form,email:e.target.value})} placeholder="nom@entreprise.ma"/></label>
-            <label>Matricule<input value={form.employeeCode} onChange={e=>setForm({...form,employeeCode:e.target.value})} placeholder="EMP-2026-001"/></label>
-            <label>Département<input value={form.department} onChange={e=>setForm({...form,department:e.target.value})} placeholder="IT / RH / Finance"/></label>
-            <label>Poste<input value={form.jobTitle} onChange={e=>setForm({...form,jobTitle:e.target.value})} placeholder="Administrateur réseau"/></label>
-            <label>Téléphone<input value={form.phone} onChange={e=>setForm({...form,phone:e.target.value})} placeholder="+212 …"/></label>
-          </div>
-          {!identity && <label className="full-label">Wallet de l’employé<input value={lookup} onChange={e=>setLookup(e.target.value)} placeholder="0x… (adresse du bénéficiaire)"/></label>}
-          <div className="panel-actions"><button className="primary" disabled={busy || !wallet || !isHR} onClick={()=>run(createOrUpdate)}><LockKeyhole size={16}/>{identity ? 'Mettre à jour mon identité' : 'Créer l’identité'}</button><span className="hint">{!isHR ? 'Création réservée au rôle HR / ADMIN.' : 'Le profil clair ne quitte pas votre navigateur.'}</span></div>
-          {keyHex && <div className="keybox"><div><KeyRound size={17}/><b>Clé de chiffrement générée</b><small>Copiez-la et conservez-la hors ligne. Elle ne peut pas être récupérée par le contrat.</small></div><code>{revealKey ? keyHex : '•'.repeat(40)}</code><button className="icon-btn" onClick={()=>setRevealKey(!revealKey)}>{revealKey?<EyeOff/>:<Eye/>}</button><button className="icon-btn" onClick={()=>navigator.clipboard.writeText(keyHex)}><Copy/></button></div>}
-        </section>
-
-        <section className="panel">
-          <div className="panel-head"><div className="panel-icon violet"><FileUp/></div><div><h3>Documents IPFS</h3><p>Chiffrement local puis Pinata</p></div></div>
-          <label className="upload-zone"><FileUp size={24}/><b>{doc ? doc.name : 'Choisir un justificatif'}</b><small>PDF, image ou document — chiffré avant upload</small><input type="file" onChange={e=>setDoc(e.target.files?.[0]||null)}/></label>
-          <button className="secondary full-btn" disabled={busy || !doc} onClick={()=>run(uploadDocument)}><FileUp size={16}/> Chiffrer & envoyer sur IPFS</button>
-          {docCID && <div className="cid-box"><small>CID enregistré à la prochaine transaction</small><code>{docCID}</code><a target="_blank" rel="noreferrer" href={`${import.meta.env.VITE_IPFS_GATEWAY || 'https://gateway.pinata.cloud/ipfs/'}${docCID}`}>Voir sur gateway <ExternalLink size={13}/></a><small>Clé du document (à sauvegarder) : {docKey}</small></div>}
-        </section>
-
-        <section className="panel">
-          <div className="panel-head"><div className="panel-icon green"><ShieldCheck/></div><div><h3>Vérification & lecture</h3><p>Consulter une identité autorisée</p></div></div>
-          <label>Adresse du wallet<input value={lookup} onChange={e=>setLookup(e.target.value)} placeholder="0x…"/></label>
-          <button className="secondary full-btn" disabled={busy || !wallet} onClick={()=>run(readIdentity)}><Eye size={16}/> Charger l’identité</button>
-          {identity && <><div className="record"><div><small>ID</small><b>#{identity.id.toString()}</b></div><div><small>Propriétaire</small><b>{short(identity.owner)}</b></div><div><small>Créée</small><b>{date(identity.createdAt)}</b></div><div><small>Modifiée</small><b>{date(identity.updatedAt)}</b></div><div><small>Hash SHA-256</small><code>{identity.contentHash}</code></div><div><small>Document CID</small><code>{identity.documentCID || 'Aucun document'}</code></div></div>
-          <label>Clé de déchiffrement du profil<input value={decryptKey} onChange={e=>setDecryptKey(e.target.value)} placeholder="Clé hex AES-256"/></label><button className="secondary full-btn" onClick={()=>run(decryptProfile)}><KeyRound size={16}/> Déchiffrer le profil</button>
-          {decoded && <pre className="decoded">{decoded}</pre>}
-          <label>Hash à vérifier<input value={verifyHash} onChange={e=>setVerifyHash(e.target.value)} placeholder="0x…"/></label><button className="secondary full-btn" onClick={()=>run(verify)}><CheckCircle2 size={16}/> Vérifier l’intégrité</button>
-          {verifyResult !== null && <div className={`verify ${verifyResult?'ok':'bad'}`}>{verifyResult ? <CheckCircle2/>:<ShieldAlert/>}{verifyResult?'Hash concordant et identité active':'Hash non concordant ou identité révoquée'}</div>}</>}
-        </section>
-
-        <section className="panel">
-          <div className="panel-head"><div className="panel-icon amber"><Users/></div><div><h3>Contrôle d’accès</h3><p>Autoriser ou révoquer un wallet</p></div></div>
-          <label>Wallet à autoriser<input value={accessWallet} onChange={e=>setAccessWallet(e.target.value)} placeholder="0x…"/></label>
-          <div className="two-buttons"><button className="primary" disabled={busy || !wallet || !isOwner} onClick={()=>run(()=>access(true))}><Plus size={15}/> Autoriser</button><button className="danger" disabled={busy || !wallet || !isOwner} onClick={()=>run(()=>access(false))}><ShieldAlert size={15}/> Révoquer</button></div>
-          <div className="info-note"><LockKeyhole size={16}/> {isOwner ? "L’accès on-chain ne donne pas la clé AES." : "Chargez uniquement votre propre identité pour gérer les accès ; les droits sont validés par le contrat."} Le propriétaire doit partager la clé par un canal sûr.</div>
-        </section>
-
-        {role === 'ADMIN' && <section className="panel admin-panel">
-          <div className="panel-head"><div className="panel-icon red"><ShieldAlert/></div><div><h3>Administration des rôles</h3><p>ADMIN peut attribuer HR, EMPLOYEE ou NONE</p></div><span className="pill red-pill">ADMIN</span></div>
-          <label>Wallet cible<input value={roleWallet} onChange={e=>setRoleWallet(e.target.value)} placeholder="0x…"/></label><label>Rôle<select value={roleValue} onChange={e=>setRoleValue(e.target.value)}>{roles.map((r,i)=><option key={r} value={r} disabled={i===3}>{r}</option>)}</select></label>
-          <button className="primary" disabled={busy || !roleWallet} onClick={()=>run(changeRole)}><Users size={16}/> Attribuer le rôle</button>
-          <div className="two-buttons"><button className="secondary" onClick={()=>run(async()=>{const tx=await contract.setPaused(true);await tx.wait();})}>Pause du contrat</button><button className="secondary" onClick={()=>run(async()=>{const tx=await contract.setPaused(false);await tx.wait();})}>Reprendre</button></div>
-        </section>}
-      </div>}
-      <section className="bottom-banner"><div className="banner-icon"><ShieldCheck size={28}/></div><div><b>Privacy-first identity infrastructure</b><p>Chiffrement côté client · Contrôle d’accès · Vérification d’intégrité · Stockage décentralisé</p></div><span>IDENTITYCHAIN v1.0</span></section>
-    </main>
-    <footer><span>© 2026 IdentityChain Mini Project · Blockchain Technology</span><span>Solidity · MetaMask · zkSync Era Sepolia · IPFS</span></footer>
-  </div>;
+import React,{useCallback,useEffect,useMemo,useState} from 'react';
+import {LayoutDashboard,Users,UserPlus,ShieldCheck,KeyRound,Activity,Settings,Sun,Moon,Wallet,LogOut,Menu,X,Search,RefreshCw,Copy,Eye,EyeOff,LockKeyhole,FileUp,CheckCircle2,AlertTriangle,ChevronRight,Blocks,Fingerprint,ArrowUpRight,Filter,UserCog,Plus,ShieldAlert,ExternalLink} from 'lucide-react';
+import {connectWallet,getContract,ensureNetwork,NETWORK} from './contract';
+import {encryptText,decryptText,sha256Hex,encryptFile,uploadPinata} from './crypto';
+const ROLE=['NONE','EMPLOYEE','HR','ADMIN']; const EMPTY={fullName:'',email:'',employeeCode:'',department:'',jobTitle:'',phone:''};
+const short=a=>a?`${a.slice(0,6)}…${a.slice(-4)}`:'—'; const when=v=>v?new Date(Number(v)*1000).toLocaleDateString():'—';
+function App(){
+ const [wallet,setWallet]=useState(null),[contract,setContract]=useState(null),[role,setRole]=useState('NONE'),[identity,setIdentity]=useState(null);
+ const [page,setPage]=useState('overview'),[theme,setTheme]=useState(()=>localStorage.getItem('ic-theme')||'dark'),[mobile,setMobile]=useState(false);
+ const [rows,setRows]=useState([]),[directory,setDirectory]=useState([]),[loadingRows,setLoadingRows]=useState(false),[query,setQuery]=useState(''),[filterRole,setFilterRole]=useState('ALL');
+ const [form,setForm]=useState(EMPTY),[employeeWallet,setEmployeeWallet]=useState(''),[keyHex,setKeyHex]=useState(''),[showKey,setShowKey]=useState(false);
+ const [file,setFile]=useState(null),[cid,setCid]=useState(''),[docKey,setDocKey]=useState(''),[accessWallet,setAccessWallet]=useState(''),[roleWallet,setRoleWallet]=useState(''),[roleValue,setRoleValue]=useState('HR');
+ const [lookup,setLookup]=useState(''),[selected,setSelected]=useState(null),[decryptKey,setDecryptKey]=useState(''),[decoded,setDecoded]=useState(''),[verify,setVerify]=useState(null);
+ const [busy,setBusy]=useState(false),[notice,setNotice]=useState({kind:'info',text:'Connectez MetaMask pour accéder à votre espace sécurisé.'});
+ const tell=(kind,text)=>setNotice({kind,text}); const admin=role==='ADMIN',hr=role==='HR',employee=role==='EMPLOYEE',staff=admin||hr;
+ useEffect(()=>{document.documentElement.dataset.theme=theme;localStorage.setItem('ic-theme',theme)},[theme]);
+ const clearPrivate=useCallback(()=>{setIdentity(null);setRows([]);setDirectory([]);setForm(EMPTY);setEmployeeWallet('');setKeyHex('');setShowKey(false);setFile(null);setCid('');setDocKey('');setAccessWallet('');setRoleWallet('');setLookup('');setSelected(null);setDecryptKey('');setDecoded('');setVerify(null);setPage('overview')},[]);
+ const run=async fn=>{setBusy(true);try{await fn()}catch(e){tell('error',e?.shortMessage||e?.reason||e?.message||'Opération échouée.')}finally{setBusy(false)}};
+ async function connect(){await run(async()=>{clearPrivate();await ensureNetwork();const w=await connectWallet();const c=await getContract(w.signer);const r=ROLE[Number(await c.roles(w.address))]||'NONE';setWallet(w);setContract(c);setRole(r);if(r!=='NONE'){const id=await c.identityIdOf(w.address);if(id.toString()!=='0')setIdentity(await c.getIdentity(w.address));}tell('success',`Wallet connecté · rôle ${r}`);});}
+ async function refreshRows(){if(!contract||!staff)return;setLoadingRows(true);try{const n=Number(await contract.employeeCount());const out=[];for(let i=0;i<n;i++){const addr=await contract.employeeAt(i);try{const id=await contract.getIdentity(addr);const creator=id.createdBy||await contract.getIdentityCreator(addr);const r=ROLE[Number(await contract.roles(addr))]||'NONE';const creatorRole=ROLE[Number(await contract.roles(creator))]||'NONE';if(admin||creator.toLowerCase()===wallet.address.toLowerCase())out.push({address:addr,id,creator,creatorRole,role:r});}catch{}}setRows(out.reverse());if(admin){const total=Number(await contract.accountCount());const directoryRows=[];for(let i=0;i<total;i++){const address=await contract.accountAt(i);const accountRole=ROLE[Number(await contract.roles(address))]||'NONE';const identityId=await contract.identityIdOf(address);directoryRows.push({address,role:accountRole,identityId:String(identityId)});}setDirectory(directoryRows.reverse());}}finally{setLoadingRows(false)}}
+ useEffect(()=>{if(contract&&staff)refreshRows()},[contract,role]);
+ useEffect(()=>{if(!window.ethereum)return;const reset=()=>{setWallet(null);setContract(null);setRole('NONE');clearPrivate();tell('info','Compte ou réseau modifié : session effacée. Reconnectez-vous.');};window.ethereum.on('accountsChanged',reset);window.ethereum.on('chainChanged',reset);return()=>{window.ethereum.removeListener('accountsChanged',reset);window.ethereum.removeListener('chainChanged',reset)}},[clearPrivate]);
+ async function create(){if(!staff)throw Error('Accès réservé au RH et à l’ADMIN.');if(!/^0x[a-fA-F0-9]{40}$/.test(employeeWallet))throw Error('Adresse employé invalide.');if(!form.fullName||!form.email||!form.employeeCode)throw Error('Nom, email et matricule sont obligatoires.');const plain=JSON.stringify({...form,wallet:employeeWallet,schema:'IdentityChain-2.0'});const enc=await encryptText(plain);const hash='0x'+await sha256Hex(plain);setKeyHex(enc.keyHex);const tx=await contract.createIdentity(employeeWallet,enc.payload,cid,hash);tell('info','Transaction envoyée. Confirmez dans MetaMask.');await tx.wait();tell('success','Identité créée sur zkSync Era Testnet.');setForm(EMPTY);setEmployeeWallet('');setCid('');setFile(null);await refreshRows();}
+ async function upload(){if(!file)throw Error('Choisissez un document.');const enc=await encryptFile(file);const value=await uploadPinata(enc.blob,`${file.name}.encrypted`);setCid(value);setDocKey(enc.keyHex);tell('success','Document chiffré envoyé sur IPFS.');}
+ async function setUserRole(){if(!admin)throw Error('ADMIN uniquement.');if(!/^0x[a-fA-F0-9]{40}$/.test(roleWallet))throw Error('Adresse wallet invalide.');const tx=await contract.setRole(roleWallet,ROLE.indexOf(roleValue));await tx.wait();tell('success',`Rôle ${roleValue} attribué.`);setRoleWallet('');await refreshRows();}
+ async function loadSelected(addr){if(!addr)throw Error('Adresse requise.');const item=await contract.getIdentity(addr);setSelected(item);setLookup(addr);setDecoded('');setDecryptKey('');setVerify(null);}
+ async function decode(){if(!selected||!decryptKey)throw Error('Identité et clé AES requises.');const raw=await decryptText(selected.encryptedProfile,decryptKey.trim());setDecoded(raw);}
+ async function verifyHash(){if(!selected)throw Error('Chargez une identité.');const ok=await contract.verifyIdentity(selected.owner,selected.contentHash);setVerify(ok);}
+ async function grant(revoke=false){if(!identity||identity.owner.toLowerCase()!==wallet.address.toLowerCase())throw Error('Seul le propriétaire peut gérer ses autorisations.');if(!/^0x[a-fA-F0-9]{40}$/.test(accessWallet))throw Error('Adresse invalide.');const tx=await (revoke?contract.revokeAccess(accessWallet):contract.grantAccess(accessWallet));await tx.wait();tell('success',revoke?'Accès révoqué.':'Accès accordé.');}
+ async function revokeIdentity(addr){if(!staff)throw Error('Non autorisé.');const tx=await contract.revokeIdentity(addr);await tx.wait();tell('success','Identité révoquée.');await refreshRows();}
+ const nav=[{id:'overview',label:'Vue générale',icon:LayoutDashboard,show:!!wallet&&role!=='NONE'},{id:'identities',label:admin?'Toutes les identités':'Mes créations',icon:Users,show:staff},{id:'create',label:'Créer une identité',icon:UserPlus,show:staff},{id:'access',label:'Mes autorisations',icon:ShieldCheck,show:!!wallet&&role!=='NONE'},{id:'roles',label:'Gestion des rôles',icon:UserCog,show:admin},{id:'activity',label:'Journal & audit',icon:Activity,show:staff},{id:'settings',label:'Paramètres',icon:Settings,show:!!wallet&&role!=='NONE'}];
+ const filtered=useMemo(()=>rows.filter(x=>(`${x.address} ${x.id.id} ${x.role} ${x.creator}`).toLowerCase().includes(query.toLowerCase())&&(filterRole==='ALL'||x.role===filterRole)),[rows,query,filterRole]);
+ const go=id=>{setPage(id);setMobile(false)};
+ const pageTitle=({overview:'Vue générale',identities:admin?'Registre des identités':'Identités créées par moi',create:'Nouvelle identité',access:'Contrôle des accès',roles:'Gouvernance des rôles',activity:'Journal d’activité',settings:'Paramètres'})[page]||'Vue générale';
+ const statCards=[{label:'Identités visibles',value:staff?rows.length:(identity?'1':'0'),icon:Fingerprint,accent:'blue'},{label:'Employés',value:rows.filter(x=>x.role==='EMPLOYEE').length,icon:Users,accent:'violet'},{label:'Responsables RH',value:rows.filter(x=>x.role==='HR').length,icon:UserCog,accent:'green'},{label:'Identités actives',value:rows.filter(x=>x.id.active).length,icon:ShieldCheck,accent:'amber'}];
+ const Table=({items})=><div className="table-wrap"><table><thead><tr><th>Employé / Wallet</th><th>ID</th><th>Rôle</th><th>Créé le</th><th>Statut</th><th>Créateur</th><th></th></tr></thead><tbody>{items.map(x=><tr key={x.address}><td><b>{short(x.address)}</b><small>{x.address}</small></td><td>#{String(x.id.id)}</td><td><span className={`role-chip ${x.role.toLowerCase()}`}>{x.role}</span></td><td>{when(x.id.createdAt)}</td><td><span className={`status ${x.id.active?'active':'revoked'}`}>{x.id.active?'Active':'Révoquée'}</span></td><td><b>{short(x.creator)}</b><small>{x.creatorRole} · créateur</small></td><td><button className="icon-button" title="Consulter" onClick={()=>run(()=>loadSelected(x.address))}><Eye size={16}/></button>{staff&&x.id.active&&<button className="icon-button danger-icon" title="Révoquer" onClick={()=>run(()=>revokeIdentity(x.address))}><ShieldAlert size={16}/></button>}</td></tr>)}</tbody></table>{!items.length&&<div className="empty"><Users size={28}/><b>Aucune identité à afficher</b><span>Les identités apparaîtront ici après leur création.</span></div>}</div>;
+ return <div className="app-frame">
+  <aside className={`sidebar ${mobile?'open':''}`}><div className="brand"><div className="brand-mark"><Fingerprint/></div><div><b>identity<span>chain</span></b><small>IDENTITY OPERATING SYSTEM</small></div><button className="mobile-close" onClick={()=>setMobile(false)}><X/></button></div>
+   <div className="org-switch"><div className="org-logo">IC</div><div><b>Enterprise Workspace</b><small>zkSync Era Testnet</small></div><span className="online-dot"/></div>
+   <div className="nav-caption">WORKSPACE</div><nav>{nav.filter(x=>x.show).map(n=><button key={n.id} className={`nav-item ${page===n.id?'selected':''}`} onClick={()=>go(n.id)}><n.icon size={18}/><span>{n.label}</span>{page===n.id&&<ChevronRight size={15}/>}</button>)}</nav>
+   <div className="sidebar-bottom"><div className="security-mini"><ShieldCheck size={18}/><div><b>Privacy protected</b><small>Client-side encryption</small></div></div><div className="profile-mini"><div className="avatar">{wallet?wallet.address.slice(2,4).toUpperCase():'?'}</div><div className="profile-text"><b>{role==='ADMIN'?'Administrator':role==='HR'?'Human Resources':role==='EMPLOYEE'?'Employee':'Guest'}</b><small>{wallet?short(wallet.address):'Not connected'}</small></div>{wallet&&<button className="icon-button" onClick={()=>{setWallet(null);setContract(null);setRole('NONE');clearPrivate();tell('info','Déconnexion locale effectuée.')}}><LogOut size={16}/></button>}</div></div>
+  </aside>
+  {mobile&&<div className="mobile-scrim" onClick={()=>setMobile(false)}/>}
+  <main className="main-area"><header className="topbar"><div className="top-left"><button className="mobile-menu" onClick={()=>setMobile(true)}><Menu/></button><div><div className="breadcrumb">IDENTITYCHAIN <span>/</span> WORKSPACE</div><h1>{pageTitle}</h1></div></div><div className="top-right"><div className="chain-pill"><span className="pulse-dot"/> zkSync · 312</div><button className="theme-toggle" onClick={()=>setTheme(theme==='dark'?'light':'dark')} title="Changer le thème">{theme==='dark'?<Sun size={18}/>:<Moon size={18}/>}</button>{wallet?<button className="wallet-pill" onClick={()=>{setWallet(null);setContract(null);setRole('NONE');clearPrivate()}}><span className="wallet-dot"/>{short(wallet.address)} <LogOut size={14}/></button>:<button className="connect-button" onClick={connect}><Wallet size={16}/> Connecter MetaMask</button>}</div></header>
+   <div className={`toast ${notice.kind}`}><span className="toast-indicator"/>{notice.text}{busy&&<RefreshCw className="spin" size={15}/>}</div>
+   {!wallet?<section className="welcome-card"><div className="welcome-art"><div className="art-orbit one"/><div className="art-orbit two"/><div className="art-core"><Fingerprint size={66}/></div><div className="art-tag tag-a"><LockKeyhole/> AES-256-GCM</div><div className="art-tag tag-b"><Blocks/> zkSync Era</div></div><div className="welcome-copy"><span className="eyebrow">DECENTRALIZED IDENTITY MANAGEMENT</span><h2>Trust, identity<br/><em>reimagined.</em></h2><p>Une infrastructure de gestion des identités professionnelles où la confidentialité, la vérifiabilité et le contrôle d'accès sont au cœur de chaque opération.</p><button className="primary-button" onClick={connect}><Wallet size={17}/> Connecter mon wallet <ArrowUpRight size={16}/></button><div className="welcome-points"><span><ShieldCheck/> Accès par rôle</span><span><LockKeyhole/> Données chiffrées</span><span><Blocks/> Registre décentralisé</span></div></div></section>:role==='NONE'?<section className="restricted-card"><div className="restricted-icon"><ShieldAlert/></div><span className="eyebrow">ACCESS NOT GRANTED</span><h2>Votre espace n’est pas encore activé</h2><p>Ce wallet ne possède actuellement aucun rôle autorisé. Les modules RH, les identités et les outils d’administration restent masqués.</p><div className="wallet-display">{wallet.address}</div><button className="outline-button" onClick={connect}><RefreshCw size={16}/> Actualiser les autorisations</button><small>Contactez l’administrateur de votre organisation pour demander un accès.</small></section>:employee?<section className="employee-home"><div className="employee-hero"><div><span className="eyebrow">PERSONAL IDENTITY SPACE</span><h2>Bienvenue dans votre espace sécurisé.</h2><p>Consultez et vérifiez uniquement votre identité professionnelle.</p></div><div className="employee-badge"><Fingerprint size={34}/><span>EMPLOYEE</span></div></div><div className="stats-grid"><div className="stat-card"><span>Votre identité</span><b>{identity?`#${identity.id}`:'Non enregistrée'}</b><small>Identifiant on-chain</small></div><div className="stat-card"><span>Statut</span><b>{identity?(identity.active?'Active':'Révoquée'):'—'}</b><small>État du registre</small></div><div className="stat-card"><span>Wallet</span><b>{short(wallet.address)}</b><small>Compte connecté</small></div></div>{identity?<div className="content-card"><h3>Votre identité chiffrée</h3><p>Les données personnelles ne sont affichées qu'après déchiffrement avec votre clé AES.</p><label>Clé de déchiffrement<input value={decryptKey} onChange={e=>setDecryptKey(e.target.value)} placeholder="Votre clé AES"/></label><button className="primary-button" onClick={()=>run(async()=>{const raw=await decryptText(identity.encryptedProfile,decryptKey.trim());setDecoded(raw)})}><KeyRound size={16}/> Déchiffrer mon profil</button>{decoded&&<pre className="decoded-box">{decoded}</pre>}<div className="detail-line"><span>Hash SHA-256</span><code>{identity.contentHash}</code></div></div>:<div className="content-card">Aucune identité n'est encore associée à ce wallet. Contactez les RH.</div>}</section>:<>
+   {page==='overview'&&<><div className="page-intro"><div><span className="eyebrow">OVERVIEW / CONTROL CENTER</span><h2>Bonjour, {admin?'Administrateur': 'équipe RH'} <span className="wave">✦</span></h2><p>Voici une vue synthétique de votre registre d’identités.</p></div><button className="outline-button" onClick={()=>run(refreshRows)}><RefreshCw size={15}/> Actualiser les données</button></div><div className="stats-grid">{statCards.map(s=><div className="stat-card" key={s.label}><div className={`stat-icon ${s.accent}`}><s.icon size={19}/></div><span>{s.label}</span><b>{s.value}</b><small>{admin?'Vue globale du registre':'Identités créées par votre wallet'}</small></div>)}</div><div className="overview-grid"><section className="content-card large-card"><div className="card-heading"><div><span className="eyebrow">REGISTRY SNAPSHOT</span><h3>{admin?'Dernières identités':'Mes dernières créations'}</h3></div><button className="text-action" onClick={()=>go('identities')}>Voir tout <ChevronRight size={15}/></button></div><Table items={rows.slice(0,5)}/></section><section className="content-card quick-card"><span className="eyebrow">QUICK ACTIONS</span><h3>Accès rapide</h3><button onClick={()=>go('create')}><span className="quick-icon violet"><UserPlus/></span><span><b>Créer une identité</b><small>Enregistrer un nouvel employé</small></span><ChevronRight/></button>{admin&&<button onClick={()=>go('roles')}><span className="quick-icon blue"><UserCog/></span><span><b>Gérer les rôles</b><small>Attribuer HR / EMPLOYEE</small></span><ChevronRight/></button>}<button onClick={()=>go('activity')}><span className="quick-icon green"><Activity/></span><span><b>Consulter l’audit</b><small>Suivre les créations on-chain</small></span><ChevronRight/></button></section></div></>}
+   {page==='identities'&&<section className="content-card"><div className="card-heading"><div><span className="eyebrow">ON-CHAIN DIRECTORY</span><h3>{admin?'Toutes les identités enregistrées':'Identités créées par votre wallet'}</h3><p>{admin?'Vue globale des employés, RH et identités de la plateforme.':'Cette liste est limitée aux identités créées par votre adresse RH.'}</p></div><button className="outline-button" onClick={()=>run(refreshRows)}><RefreshCw size={15}/> Actualiser</button></div><div className="table-tools"><div className="search-box"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Rechercher wallet, rôle, identifiant..."/></div><select value={filterRole} onChange={e=>setFilterRole(e.target.value)}><option value="ALL">Tous les rôles</option><option>EMPLOYEE</option><option>HR</option><option>ADMIN</option></select></div><Table items={filtered}/></section>}
+   {page==='create'&&<div className="form-layout"><section className="content-card"><div className="card-heading"><div><span className="eyebrow">IDENTITY ENROLLMENT</span><h3>Créer une identité professionnelle</h3><p>Le profil est chiffré dans le navigateur avant d’être envoyé au smart contract.</p></div><span className="secure-tag"><LockKeyhole size={14}/> AES-GCM</span></div><div className="form-grid">{[['Nom complet','fullName','Ex. Yasmine El Amrani'],['Email professionnel','email','nom@entreprise.ma'],['Matricule','employeeCode','EMP-2026-001'],['Département','department','IT / RH / Finance'],['Poste','jobTitle','SOC Analyst'],['Téléphone','phone','+212 ...']].map(([label,key,ph])=><label key={key}>{label}<input value={form[key]} onChange={e=>setForm({...form,[key]:e.target.value})} placeholder={ph}/></label>)}</div><label className="field-block">Adresse wallet de l’employé<input value={employeeWallet} onChange={e=>setEmployeeWallet(e.target.value)} placeholder="0x..."/></label><div className="upload-panel"><div className="upload-symbol"><FileUp/></div><div><b>Justificatif professionnel (facultatif)</b><small>Le document est chiffré localement avant son envoi vers Pinata/IPFS.</small></div><label className="file-pick">{file?file.name:'Choisir un fichier'}<input type="file" onChange={e=>setFile(e.target.files?.[0]||null)}/></label><button className="outline-button" disabled={!file||busy} onClick={()=>run(upload)}>Chiffrer & envoyer</button>{cid&&<div className="cid-result">CID : {cid}<small>Clé du document à conserver séparément : {docKey}</small></div>}</div><button className="primary-button wide-button" disabled={busy} onClick={()=>run(create)}><LockKeyhole size={16}/> Chiffrer et créer l’identité <ArrowUpRight size={16}/></button>{keyHex&&<div className="key-result"><KeyRound/><div><b>Clé AES générée — sauvegardez-la hors ligne</b><code>{showKey?keyHex:'••••••••••••••••••••••••••••••••••••••••'}</code></div><button className="icon-button" onClick={()=>setShowKey(!showKey)}>{showKey?<EyeOff/>:<Eye/>}</button><button className="icon-button" onClick={()=>navigator.clipboard.writeText(keyHex)}><Copy/></button></div>}</section><aside className="content-card guidance"><span className="eyebrow">SECURITY CHECKLIST</span><h3>Avant l’enregistrement</h3>{['Vérifier l’adresse du wallet bénéficiaire','Ne jamais saisir de données sensibles inutiles','Conserver la clé AES en lieu sûr','Ne stocker aucun document en clair sur IPFS','Confirmer les détails de la transaction MetaMask'].map((t,i)=><div className="check-row" key={t}><CheckCircle2 size={17}/><span>{t}</span></div>)}<div className="notice-box"><ShieldCheck/><span>Seuls les wallets ADMIN et HR peuvent créer des identités. Le smart contract vérifie également cette permission.</span></div></aside></div>}
+   {page==='roles'&&admin&&<div className="roles-layout"><section className="content-card"><span className="eyebrow">ACCESS GOVERNANCE</span><h3>Attribuer un rôle</h3><p>Cette opération est réservée à l’administrateur du contrat.</p><label className="field-block">Adresse du wallet<input value={roleWallet} onChange={e=>setRoleWallet(e.target.value)} placeholder="0x..."/></label><label className="field-block">Rôle à attribuer<select value={roleValue} onChange={e=>setRoleValue(e.target.value)}><option value="HR">HR — Ressources humaines</option><option value="EMPLOYEE">EMPLOYEE — Employé</option><option value="NONE">NONE — Révoquer le rôle</option></select></label><button className="primary-button" disabled={busy} onClick={()=>run(setUserRole)}><UserCog size={16}/> Confirmer l’attribution</button></section><section className="content-card role-info"><h3>Modèle de permissions</h3>{[['ADMIN','Accès total : registre, rôles, audit, création et révocation.'],['HR','Créer des identités et consulter les identités gérées par son wallet.'],['EMPLOYEE','Consulter uniquement sa propre identité et gérer ses autorisations.'],['NONE','Aucun accès aux modules métier.']].map(([r,d])=><div className="role-description" key={r}><span className={`role-chip ${r.toLowerCase()}`}>{r}</span><p>{d}</p></div>)}</section><section className="content-card directory-card"><span className="eyebrow">ORGANIZATION DIRECTORY</span><h3>Comptes et rôles connus</h3><p>Registre des wallets auxquels un rôle a été attribué ou qui ont reçu une identité.</p><div className="table-wrap"><table><thead><tr><th>Wallet</th><th>Rôle</th><th>Identité</th></tr></thead><tbody>{directory.map(a=><tr key={a.address}><td><b>{short(a.address)}</b><small>{a.address}</small></td><td><span className={`role-chip ${a.role.toLowerCase()}`}>{a.role}</span></td><td>{a.identityId==='0'?'—':`#${a.identityId}`}</td></tr>)}</tbody></table></div></section></div>}
+   {page==='access'&&<div className="form-layout"><section className="content-card"><span className="eyebrow">OWNER CONTROL</span><h3>Gérer les autorisations de mon identité</h3><p>Le propriétaire peut autoriser ou révoquer un wallet tiers pour consulter son identité via le contrat.</p>{identity?<><div className="identity-summary"><Fingerprint/><div><b>Identité #{identity.id}</b><small>{short(identity.owner)} · {identity.active?'Active':'Révoquée'}</small></div></div><label className="field-block">Wallet à autoriser / révoquer<input value={accessWallet} onChange={e=>setAccessWallet(e.target.value)} placeholder="0x..."/></label><div className="button-row"><button className="primary-button" onClick={()=>run(()=>grant(false))}><Plus/> Autoriser</button><button className="danger-button" onClick={()=>run(()=>grant(true))}><ShieldAlert/> Révoquer</button></div></>:<div className="empty"><ShieldAlert/><b>Aucune identité personnelle chargée</b><span>Ce module nécessite une identité associée à ton wallet.</span></div>}</section><section className="content-card guidance"><h3>À retenir</h3><div className="notice-box"><LockKeyhole/><span>Accorder l’accès on-chain ne partage pas automatiquement la clé AES. Le propriétaire doit transmettre la clé au destinataire par un canal sécurisé.</span></div><div className="notice-box"><AlertTriangle/><span>La révocation empêche les futurs accès via le contrat, mais ne supprime pas les copies déjà téléchargées ni une clé déjà partagée.</span></div></section></div>}
+   {page==='activity'&&staff&&<section className="content-card"><span className="eyebrow">AUDIT TRAIL</span><h3>Journal des identités</h3><p>Historique synthétique construit à partir des identités enregistrées dans le contrat.</p><div className="audit-list">{rows.map(x=><div className="audit-item" key={x.address}><div className="audit-icon"><Activity/></div><div><b>Identité #{x.id.id} créée</b><small>Propriétaire {short(x.address)} · Créateur {short(x.creator)}</small></div><span>{when(x.id.createdAt)}</span><span className={`status ${x.id.active?'active':'revoked'}`}>{x.id.active?'Active':'Révoquée'}</span></div>)}{!rows.length&&<div className="empty">Aucune activité disponible.</div>}</div><small className="muted">Pour un audit transactionnel complet (hash de transaction, bloc, événements de rôle), le contrat doit également indexer les événements et l’interface doit interroger l’historique du réseau.</small></section>}
+   {page==='settings'&&<section className="content-card settings-card"><span className="eyebrow">PREFERENCES</span><h3>Préférences de l’espace</h3><div className="setting-row"><div><b>Apparence</b><small>Choisissez un thème clair ou sombre.</small></div><button className="outline-button" onClick={()=>setTheme(theme==='dark'?'light':'dark')}>{theme==='dark'?<Sun/>:<Moon/>} Passer en mode {theme==='dark'?'clair':'sombre'}</button></div><div className="setting-row"><div><b>Réseau blockchain</b><small>zkSync Era Testnet · Chain ID 312</small></div><span className="status active">Connecté au testnet</span></div><div className="setting-row"><div><b>Adresse du contrat</b><small>{import.meta.env.VITE_CONTRACT_ADDRESS||'Non configurée'}</small></div><span className="secure-tag">Smart contract</span></div><div className="setting-row"><div><b>Compte actif</b><small>{wallet.address}</small></div><span className={`role-chip ${role.toLowerCase()}`}>{role}</span></div></section>}
+   </>}
+   <footer className="app-footer"><span>© 2026 IdentityChain · Decentralized identity management</span><span>Solidity · MetaMask · zkSync Era · IPFS</span></footer>
+  </main>
+ </div>
 }
 export default App;

@@ -38,14 +38,10 @@ export async function encryptFile(file) {
 }
 
 export async function uploadPinata(blob, filename) {
-  const jwt = import.meta.env.VITE_PINATA_JWT;
-  if (!jwt) throw new Error('VITE_PINATA_JWT absent : upload IPFS désactivé.');
   const form = new FormData();
   form.append('file', blob, filename);
-  const response = await fetch('https://api.pinata.cloud/pinning/pinFileToIPFS', {
-    method: 'POST', headers: { Authorization: `Bearer ${jwt}` }, body: form
-  });
-  if (!response.ok) throw new Error(`Pinata a répondu ${response.status}: ${await response.text()}`);
+  const response = await fetch('/api/pinata-upload', { method: 'POST', body: form });
   const result = await response.json();
-  return result.IpfsHash;
+  if (!response.ok) throw new Error(result.error || `Upload failed (${response.status}).`);
+  return result.cid;
 }

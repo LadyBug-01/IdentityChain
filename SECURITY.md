@@ -1,19 +1,19 @@
 # IdentityChain security notes
 
-## Interface access
-The frontend renders different workspaces according to the on-chain role:
-- NONE / disconnected: restricted landing only; management forms are not rendered.
-- EMPLOYEE: own identity status and personal verification/decryption only.
-- HR: identity-management workspace.
-- ADMIN: HR workspace plus role management and pause controls.
+## Interface and roles
+- Disconnected / NONE: restricted landing only; no identity forms or staff modules.
+- EMPLOYEE: own identity space only.
+- HR: creates identities and reads/revokes only identities created by that HR wallet (unless the owner separately grants access).
+- ADMIN: global registry and role governance.
 
-MetaMask account/chain changes clear sensitive UI state and require reconnection.
+The contract tracks identity creators and a known-wallet directory. The frontend clears local identity/form/key state when the MetaMask account or chain changes.
 
-## Contract remains authoritative
-Frontend visibility is not a security boundary. Solidity functions must enforce caller permissions. Never rely on hidden buttons or client-side role state for authorization.
+## Contract is authoritative
+Frontend visibility is not a security boundary. Solidity enforces role checks, ownership, HR creator scope, and explicit access grants. Do not rely on hidden buttons alone.
 
 ## Data and secrets
 - Never store plaintext employee personal data on-chain or public IPFS.
-- Browser AES keys and Pinata JWTs are secrets. A VITE_ variable is bundled into public frontend JavaScript and must not contain a production secret.
-- Public-chain transaction metadata is visible. Encrypted payloads are only as secure as key management.
-- This is a learning prototype, not a production identity system; obtain a security audit and privacy/legal review before real employee data.
+- Profile and file keys are generated in the browser; save them securely. The contract cannot recover them.
+- Configure Pinata `PINATA_JWT` only as a server-side Vercel secret. Never prefix it with `VITE_`, because Vite bundles `VITE_` variables into public JavaScript.
+- Public-chain metadata (wallet addresses, roles, timestamps, CIDs and hashes) is visible.
+- This is an educational prototype, not a production identity system. Perform a security audit and privacy/legal review before using real employee data.
