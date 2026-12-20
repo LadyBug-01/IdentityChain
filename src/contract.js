@@ -18,11 +18,11 @@ export const ABI = [
 ];
 
 export const NETWORK = {
-  chainId: 300,
-  chainName: 'zkSync Era Sepolia',
-  rpcUrls: ['https://sepolia.era.zksync.dev'],
+  chainId: 312,
+  chainName: 'ZKsync Era Testnet',
+  rpcUrls: ['https://rpc.zksync-era-testnet.zksync.dev'],
   nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
-  blockExplorerUrls: ['https://sepolia.explorer.zksync.io']
+  blockExplorerUrls: ['https://block-explorer.zksync-era-testnet.zksync.dev']
 };
 
 export async function connectWallet() {
@@ -43,7 +43,7 @@ export async function ensureNetwork() {
   const chainId = Number((await window.ethereum.request({ method: 'eth_chainId' })));
   if (chainId === NETWORK.chainId) return;
   try {
-    await window.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0x12c' }] });
+    await window.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0x138'}] });
   } catch (e) {
     if (e.code !== 4902) throw e;
     await window.ethereum.request({ method: 'wallet_addEthereumChain', params: [NETWORK] });
