@@ -33,46 +33,31 @@ export async function sha256Hex(value) {
 // CHIFFREMENT DU PROFIL : AES-256-GCM
 // ======================================================
 
-export async function generateAESKeyHex() {
-  return toHex(crypto.getRandomValues(new Uint8Array(32)));
-}
+export async function encryptText(text) {
+  const key = await crypto.subtle.generateKey(
+    { name: 'AES-GCM', length: 256 },
+    true,
+    ['encrypt', 'decrypt']
+  );
 
-async function importAESKey(keyHex, usages) {
-  if (!keyHex || !/^[0-9a-f]{64}$/i.test(keyHex.trim())) {
-    throw new Error('Clé AES invalide : une clé de 256 bits (64 caractères hexadécimaux) est requise.');
-  }
-  return crypto.subtle.importKey('raw', fromHex(keyHex.trim()), { name: 'AES-GCM' }, false, usages);
-}
-
-// Même clé de données pour le profil et tous les documents d'un employé.
-// La clé maître de récupération ne quitte jamais le navigateur : elle enveloppe
-// (chiffre) la clé de données et permet à l'ADMIN de la récupérer.
-export async function encryptText(text, dataKeyHex, adminRecoveryKeyHex = '') {
-  const keyHex = dataKeyHex || await generateAESKeyHex();
-  const key = await importAESKey(keyHex, ['encrypt', 'decrypt']);
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoder.encode(text));
-  const metadata = { alg: 'AES-256-GCM', iv: toHex(iv), ciphertext: toHex(ciphertext), keyVersion: 2 };
 
-  if (adminRecoveryKeyHex) {
-    const recoveryKey = await importAESKey(adminRecoveryKeyHex, ['encrypt']);
-    const recoveryIv = crypto.getRandomValues(new Uint8Array(12));
-    const wrapped = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: recoveryIv }, recoveryKey, fromHex(keyHex));
-    metadata.adminKeyEnvelope = { alg: 'AES-256-GCM', iv: toHex(recoveryIv), ciphertext: toHex(wrapped) };
-  }
-  return { payload: JSON.stringify(metadata), keyHex };
-}
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    encoder.encode(text)
+  );
 
-export async function unwrapEmployeeKey(payload, adminRecoveryKeyHex) {
-  let data;
-  try { data = JSON.parse(payload); } catch { throw new Error('Métadonnées du profil invalides.'); }
-  if (!data.adminKeyEnvelope) throw new Error('Aucune clé de récupération ADMIN n’est associée à cette identité. Les identités anciennes doivent utiliser leur clé AES originale.');
-  const recovery = data.adminKeyEnvelope;
-  const key = await importAESKey(adminRecoveryKeyHex, ['decrypt']);
-  try {
-    const raw = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromHex(recovery.iv) }, key, fromHex(recovery.ciphertext));
-    return toHex(raw);
-  } catch { throw new Error('Clé maître ADMIN incorrecte ou enveloppe de clé altérée.'); }
+  const rawKey = await crypto.subtle.exportKey('raw', key);
+
+  return {
+    payload: JSON.stringify({
+      alg: 'AES-256-GCM',
+      iv: toHex(iv),
+      ciphertext: toHex(ciphertext)
+    }),
+    keyHex: toHex(rawKey)
+  };
 }
 
 // ======================================================
@@ -132,10 +117,14 @@ export async function decryptText(payload, keyHex) {
 // CHIFFREMENT DES DOCUMENTS
 // ======================================================
 
-export async function encryptFile(file, dataKeyHex) {
+export async function encryptFile(file) {
   const raw = await file.arrayBuffer();
-  const keyHex = dataKeyHex || await generateAESKeyHex();
-  const key = await importAESKey(keyHex, ['encrypt', 'decrypt']);
+
+  const key = await crypto.subtle.generateKey(
+    { name: 'AES-GCM', length: 256 },
+    true,
+    ['encrypt', 'decrypt']
+  );
 
   const iv = crypto.getRandomValues(new Uint8Array(12));
 
@@ -144,6 +133,8 @@ export async function encryptFile(file, dataKeyHex) {
     key,
     raw
   );
+
+  const rawKey = await crypto.subtle.exportKey('raw', key);
 
   const metadata = {
     alg: 'AES-256-GCM',
@@ -164,7 +155,7 @@ export async function encryptFile(file, dataKeyHex) {
 
   return {
     blob,
-    keyHex,
+    keyHex: toHex(rawKey),
     ivHex: toHex(iv)
   };
 }
