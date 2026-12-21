@@ -116,8 +116,16 @@ La clé AES générée pour le profil et celle du document doivent être sauvega
 
 **Deploy note:** this is a new contract ABI and storage layout. Deploy the V4 Solidity contract in Remix on zkSync Era Testnet (chain ID 312), then update `VITE_CONTRACT_ADDRESS`. Existing V3 identities are not migrated. Solidity and frontend build should be validated in Remix and locally before demo/production.
 
-## Espace employé — téléchargement des documents
 
-L’espace EMPLOYEE affiche maintenant une section « Mes documents professionnels ». Elle utilise le CID `documentCID` associé à l’identité du wallet connecté, demande la clé AES du document, récupère le fichier depuis la passerelle IPFS configurée, puis le déchiffre localement avec AES-GCM. L’employé ne peut lancer cette opération que pour l’identité chargée pour son propre wallet.
+## Modèle de chiffrement unifié (version 4.1)
 
-La clé du document reste distincte de la clé du profil dans cette version du code : il faut donc remettre à l’employé la clé AES générée lors de l’envoi du document. Ne publiez jamais cette clé dans le smart contract, dans IPFS ou dans une variable `VITE_`.
+- Chaque identité utilise une clé de données AES-256-GCM unique pour chiffrer le profil et tous les documents associés.
+- La clé de données est remise à l'employé à la création et doit être conservée hors ligne. L'employé l'utilise dans son espace personnel pour déchiffrer/modifier son profil et télécharger/remplacer ses documents Pinata.
+- La même clé de données est enveloppée (AES-256-GCM key wrapping) par la clé maître ADMIN. L'enveloppe chiffrée est incluse dans le champ `encryptedProfile` déjà existant du contrat. L'ADMIN saisit sa clé maître pour récupérer la clé de chaque employé et consulter son profil et ses documents.
+- La clé maître n'est ni stockée dans le navigateur, ni envoyée à Vercel, au contrat ou à Pinata. L'ADMIN doit générer une clé aléatoire de 32 octets et la sauvegarder hors ligne. Perdre cette clé empêche la récupération administrative. Ne jamais réutiliser une clé maître compromise.
+- La création par RH nécessite la clé maître de l'organisation pour créer l'enveloppe de récupération. La communiquer au RH élargit donc sa capacité de récupération : idéalement, faire créer les identités par ADMIN ou intégrer une approbation ADMIN séparée.
+- Les anciennes identités (format précédent) n'ont pas d'enveloppe ADMIN et les documents ont souvent une clé distincte. Elles ne sont pas migrées automatiquement : l'employé doit fournir ses anciennes clés, puis l'ADMIN doit recréer/envelopper la clé unifiée avant de remplacer les données.
+
+### Configuration Vercel / Pinata
+
+Configurer `PINATA_JWT` comme variable serveur Vercel (Production/Preview selon besoin), sans préfixe `VITE_`. L'endpoint `api/pinata-upload.js` lit maintenant `process.env.PINATA_JWT`. Conserver `VITE_CONTRACT_ADDRESS` et `VITE_IPFS_GATEWAY` comme variables publiques.

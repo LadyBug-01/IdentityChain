@@ -29,6 +29,53 @@ export async function sha256Hex(value) {
   );
 }
 
+
+// Clé de données unique par identité : profil + documents.
+export function generateDataKeyHex() {
+  return toHex(crypto.getRandomValues(new Uint8Array(32)));
+}
+
+export async function encryptTextWithKey(text, keyHex) {
+  const rawKey = fromHex(keyHex.trim());
+  if (rawKey.length !== 32) throw new Error('Clé AES invalide : 256 bits requis.');
+  const key = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['encrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoder.encode(text));
+  return JSON.stringify({ alg: 'AES-256-GCM', iv: toHex(iv), ciphertext: toHex(ciphertext) });
+}
+
+// La clé maître ADMIN ne chiffre pas les données : elle protège (wrap) la clé
+// propre à chaque employé. Elle n'est jamais envoyée à Pinata ni au contrat.
+export async function wrapEmployeeKey(dataKeyHex, masterKeyHex) {
+  const master = fromHex(masterKeyHex.trim());
+  if (master.length !== 32) throw new Error('La clé maître ADMIN doit contenir 64 caractères hexadécimaux.');
+  const key = await crypto.subtle.importKey('raw', master, 'AES-GCM', false, ['encrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const wrapped = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, fromHex(dataKeyHex));
+  return { alg: 'AES-256-GCM-WRAP', iv: toHex(iv), ciphertext: toHex(wrapped) };
+}
+
+export async function unwrapEmployeeKey(wrapped, masterKeyHex) {
+  if (!wrapped || wrapped.alg !== 'AES-256-GCM-WRAP') throw new Error('Aucune clé de récupération ADMIN associée à cette identité.');
+  const master = fromHex(masterKeyHex.trim());
+  if (master.length !== 32) throw new Error('La clé maître ADMIN doit contenir 64 caractères hexadécimaux.');
+  try {
+    const key = await crypto.subtle.importKey('raw', master, 'AES-GCM', false, ['decrypt']);
+    const raw = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromHex(wrapped.iv) }, key, fromHex(wrapped.ciphertext));
+    return toHex(raw);
+  } catch { throw new Error('Clé maître ADMIN incorrecte ou enveloppe de clé altérée.'); }
+}
+
+export async function encryptFileWithKey(file, keyHex) {
+  const rawKey = fromHex(keyHex.trim());
+  if (rawKey.length !== 32) throw new Error('Clé AES invalide : 256 bits requis.');
+  const key = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['encrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, await file.arrayBuffer());
+  const metadata = { alg: 'AES-256-GCM', iv: toHex(iv), originalName: file.name, mimeType: file.type || 'application/octet-stream' };
+  return new Blob([JSON.stringify(metadata), '\n', new Uint8Array(encrypted)], { type: 'application/octet-stream' });
+}
+
 // ======================================================
 // CHIFFREMENT DU PROFIL : AES-256-GCM
 // ======================================================
