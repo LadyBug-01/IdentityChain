@@ -115,3 +115,23 @@ La clé AES générée pour le profil et celle du document doivent être sauvega
 - Owner self-update and staff update functions are included in the contract. The owner update path is intended for limited profile fields in the frontend; never let the employee edit the encrypted profile wholesale without a client-side field whitelist.
 
 **Deploy note:** this is a new contract ABI and storage layout. Deploy the V4 Solidity contract in Remix on zkSync Era Testnet (chain ID 312), then update `VITE_CONTRACT_ADDRESS`. Existing V3 identities are not migrated. Solidity and frontend build should be validated in Remix and locally before demo/production.
+
+
+## Correctifs de chiffrement (version corrigée)
+
+- Les nouveaux profils et les nouveaux justificatifs d’un même employé utilisent une seule clé de données AES-256-GCM.
+- La clé de données est enveloppée avec une clé maître d’organisation de 256 bits (64 caractères hexadécimaux). L’enveloppe est intégrée aux métadonnées chiffrées du profil : l’ADMIN peut récupérer la clé de l’employé en saisissant la clé maître, sans publier cette dernière sur la blockchain ou IPFS.
+- Les RH créateurs doivent utiliser la même clé maître d’organisation. Les permissions de lecture restent appliquées par le smart contract. Toute personne qui connaît la clé maître peut déballer les clés d’identités dont elle peut obtenir les métadonnées : distribuez-la uniquement aux opérateurs de confiance.
+- Le secret Pinata côté serveur doit s’appeler `PINATA_JWT` (et jamais `VITE_PINATA_JWT`). Configurez-le dans les variables d’environnement de Vercel.
+
+### Démarrage
+
+1. Copier `.env.example` vers `.env` et configurer `VITE_CONTRACT_ADDRESS` ainsi que `VITE_IPFS_GATEWAY`. Ne jamais mettre le JWT Pinata dans une variable `VITE_`.
+2. Installer les dépendances avec `npm install`.
+3. Configurer `PINATA_JWT` dans l’environnement serveur (local/Vercel).
+4. Lancer `npm run dev`, connecter MetaMask au zkSync Era Testnet et ouvrir le module de création.
+5. Générer une clé maître aléatoire, la conserver hors ligne dans un coffre sécurisé, puis fournir la même clé aux RH autorisés. Ne pas la mettre dans le dépôt Git, `.env`, le contrat ou IPFS.
+
+### Limites de migration
+
+Les identités déjà enregistrées avant ce correctif ne contiennent pas d’enveloppe de clé maître. Elles doivent être déchiffrées avec leurs anciennes clés AES. Les anciens documents peuvent avoir une clé différente de celle du profil. Si une ancienne clé a été perdue, AES-GCM ne permet pas de la reconstruire. Pour migrer un ancien employé, récupérez ses anciennes clés, déchiffrez le profil et le document, puis recréez/rechiffrez les deux avec la nouvelle clé commune.

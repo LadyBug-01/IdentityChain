@@ -17,3 +17,11 @@ Frontend visibility is not a security boundary. Solidity enforces role checks, o
 - Configure Pinata `PINATA_JWT` only as a server-side Vercel secret. Never prefix it with `VITE_`, because Vite bundles `VITE_` variables into public JavaScript.
 - Public-chain metadata (wallet addresses, roles, timestamps, CIDs and hashes) is visible.
 - This is an educational prototype, not a production identity system. Perform a security audit and privacy/legal review before using real employee data.
+
+
+## Key recovery model (updated)
+- New profile and document content for one employee share one random AES-256-GCM data key. Each encryption uses a fresh 96-bit IV.
+- That data key is wrapped with the organization recovery key; only the wrapped envelope is stored with the encrypted profile. The organization key itself is never sent to the contract or Pinata.
+- Keep the organization recovery key in an offline password manager or hardware-backed secret store. Anyone who obtains it and can read an identity envelope can recover that employee data key. It is therefore a high-value organization secret.
+- HR operators creating identities must use the organization's recovery key. Smart-contract read permissions still limit which identity records each HR wallet can retrieve.
+- Existing on-chain records are not retroactively migrated. Their original profile/document keys remain necessary. Lost AES keys cannot be recovered cryptographically.
