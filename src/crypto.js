@@ -45,3 +45,20 @@ export async function uploadPinata(blob, filename) {
   if (!response.ok) throw new Error(result.error || `Upload failed (${response.status}).`);
   return result.cid;
 }
+
+export async function downloadAndDecryptFile(cid, keyHex, gateway = import.meta.env.VITE_IPFS_GATEWAY) {
+  if (!cid) throw new Error('Aucun CID de document n’est associé à cette identité.');
+  const base = (gateway || 'https://gateway.pinata.cloud/ipfs/').replace(/\/?$/, '/');
+  const response = await fetch(`${base}${cid}`);
+  if (!response.ok) throw new Error(`Téléchargement IPFS impossible (${response.status}).`);
+  const blob = await response.blob();
+  const bytes = await blob.arrayBuffer();
+  const marker = new TextDecoder().decode(new Uint8Array(bytes).slice(0, Math.min(bytes.byteLength, 2000)));
+  const split = marker.indexOf('\n');
+  if (split < 0) throw new Error('Format de fichier chiffré IdentityChain non reconnu.');
+  const metadata = JSON.parse(marker.slice(0, split));
+  const encryptedBytes = new Uint8Array(bytes).slice(new TextEncoder().encode(marker.slice(0, split + 1)).length);
+  const key = await crypto.subtle.importKey('raw', fromHex(keyHex.trim()), 'AES-GCM', false, ['decrypt']);
+  const clear = await crypto.subtle.decrypt({name:'AES-GCM',iv:fromHex(metadata.iv)},key,encryptedBytes);
+  return { blob:new Blob([clear],{type:metadata.mimeType||'application/octet-stream'}), name:metadata.originalName||'document-dechiffre' };
+}

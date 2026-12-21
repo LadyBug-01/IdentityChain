@@ -2,7 +2,7 @@ import Busboy from 'busboy';
 export const config = { api: { bodyParser: false, sizeLimit: '12mb' } };
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
-  const jwt = process.env.VITE_PINATA_JWT;
+  const jwt = process.env.PINATA_JWT;
   if (!jwt) return res.status(503).json({ error: 'PINATA_JWT is not configured on the server.' });
   try {
     const bb = Busboy({ headers: req.headers, limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
