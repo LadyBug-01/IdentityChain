@@ -2,11 +2,11 @@ import { BrowserProvider, Contract } from 'ethers';
 export const ABI = [
  'function admin() view returns (address)','function roles(address) view returns (uint8)',
  'function identityIdOf(address) view returns (uint256)','function nextIdentityId() view returns (uint256)',
- 'function createIdentity(address,string,string,bytes32) returns (uint256)','function updateIdentity(string,string,bytes32)',
+ 'function createIdentity(address,uint8,string,string,bytes32) returns (uint256)','function updateIdentity(string,string,bytes32)','function updateIdentityByStaff(address,string,string,bytes32)',
  'function grantAccess(address)','function revokeAccess(address)','function revokeIdentity(address)','function restoreIdentity(address)',
- 'function getIdentity(address) view returns (tuple(uint256 id,address owner,address createdBy,string encryptedProfile,string documentCID,bytes32 contentHash,uint64 createdAt,uint64 updatedAt,bool active))',
+ 'function getIdentity(address) view returns (tuple(uint256 id,address owner,address createdBy,string employeeCode,string encryptedProfile,string documentCID,bytes32 contentHash,uint64 createdAt,uint64 updatedAt,bool active))',
  'function verifyIdentity(address,bytes32) view returns (bool)','function setRole(address,uint8)','function setPaused(bool)','function paused() view returns (bool)',
- 'function employeeCount() view returns (uint256)','function employeeAt(uint256) view returns (address)','function getIdentityCreator(address) view returns (address)','function accountCount() view returns (uint256)','function accountAt(uint256) view returns (address)',
+ 'function nextEmployeeNumber() view returns (uint256)','function nextHRNumber() view returns (uint256)','function nextAdminNumber() view returns (uint256)','function employeeCount() view returns (uint256)','function employeeAt(uint256) view returns (address)','function getIdentityCreator(address) view returns (address)','function accountCount() view returns (uint256)','function accountAt(uint256) view returns (address)',
  'event RoleChanged(address indexed account,uint8 role)','event IdentityCreated(uint256 indexed id,address indexed owner,address indexed createdBy,bytes32 contentHash)',
  'event IdentityUpdated(uint256 indexed id,address indexed owner,bytes32 contentHash)','event IdentityRevoked(uint256 indexed id,address indexed owner)','event AccessChanged(address indexed owner,address indexed viewer,bool granted)'
 ];

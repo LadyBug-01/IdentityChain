@@ -106,3 +106,12 @@ La clé AES générée pour le profil et celle du document doivent être sauvega
 - Le journal affiché est un résumé des identités du registre, pas un explorateur complet de toutes les transactions.
 - Le contrôle d'accès du frontend améliore l'interface, mais les permissions réelles doivent toujours être imposées par Solidity.
 - Le contrat doit faire l'objet de tests et d'un audit avant toute utilisation réelle.
+
+## V4 – role-based identity lifecycle updates
+- The personal “My permissions” screen is removed from the navigation.
+- Employee/HR/Admin identity numbers are assigned sequentially by the contract (`EMP-000001`, `RH-000001`, `ADM-000001`). The number is stored in the on-chain identity record and shown in the registry.
+- HR can create employee identities only; Admin can create employee, HR and Admin identity records.
+- Revoking an identity also sets its wallet role to `NONE`, so the app displays the restricted/guest state and the contract rejects future identity reads.
+- Owner self-update and staff update functions are included in the contract. The owner update path is intended for limited profile fields in the frontend; never let the employee edit the encrypted profile wholesale without a client-side field whitelist.
+
+**Deploy note:** this is a new contract ABI and storage layout. Deploy the V4 Solidity contract in Remix on zkSync Era Testnet (chain ID 312), then update `VITE_CONTRACT_ADDRESS`. Existing V3 identities are not migrated. Solidity and frontend build should be validated in Remix and locally before demo/production.
